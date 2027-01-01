@@ -30,9 +30,11 @@ import ntu.ntth.grandsoniq.feature.discover.data.DiscoverRepository
 import ntu.ntth.grandsoniq.feature.discover.data.MusicDnaRepository
 import ntu.ntth.grandsoniq.feature.discover.data.UserPersonalizationSnapshot
 import ntu.ntth.grandsoniq.feature.discover.data.WeeklyMusicDna
+import ntu.ntth.grandsoniq.feature.discover.domain.DaypartSlot
 import ntu.ntth.grandsoniq.feature.discover.domain.HomePersonalization
 import ntu.ntth.grandsoniq.feature.discover.domain.HomePersonalizationSignals
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
+import java.util.Calendar
 import javax.inject.Inject
 
 internal const val HOME_RECOMMENDATION_REFRESH_INTERVAL_MS = 10 * 60_000L
@@ -57,14 +59,109 @@ internal class HomeViewModel @Inject constructor(
     private var recommendationRefreshJob: Job? = null
     private var hasReceivedPersonalization = false
     private var lastDiscoveryFetchKey: String = ""
+    private var lastArtistAlbumFetchKey: String = ""
+    private var activePersonalizationUid: String = ""
+    private var persistedRecentRecommendedIds: Set<String> = emptySet()
+    private var persistedSkippedSongIds: Set<String> = emptySet()
 
     init {
         observeDownloads()
         observePersonalization()
+        observeSyncSignals()
         observeNetworkChanges()
         observeDeletedPlaylists()
         observeHomeBannersRealtime()
         reload(forceRefresh = false)
+    }
+
+    private fun observeSyncSignals() {
+        viewModelScope.launch {
+            playlistSyncCoordinator.artistFollowEvents.collect { (artistId, following) ->
+                if (activePersonalizationUid.isBlank()) return@collect
+                repository.invalidatePersonalizationSignals(activePersonalizationUid)
+                val nextPreferred = if (following) {
+                    state.personalizationSignals.preferredArtistIds + artistId
+                } else {
+                    state.personalizationSignals.preferredArtistIds - artistId
+                }
+                val updatedSignals = state.personalizationSignals.copy(preferredArtistIds = nextPreferred)
+                state = state.copy(personalizationSignals = updatedSignals)
+                if (following) {
+                    refreshPersonalizedCandidatesIfNeeded(state.songs, updatedSignals)
+                }
+            }
+        }
+        viewModelScope.launch {
+            playlistSyncCoordinator.songFavoriteEvents.collect { (songId, favorite) ->
+                if (activePersonalizationUid.isBlank()) return@collect
+                repository.invalidatePersonalizationSignals(activePersonalizationUid)
+                val nextFavorites = if (favorite) {
+                    state.personalizationSignals.favoriteSongIds + songId
+                } else {
+                    state.personalizationSignals.favoriteSongIds - songId
+                }
+                state = state.copy(
+                    personalizationSignals = state.personalizationSignals.copy(favoriteSongIds = nextFavorites)
+                )
+            }
+        }
+        viewModelScope.launch {
+            playlistSyncCoordinator.albumSaveEvents.collect { (albumId, saved) ->
+                if (activePersonalizationUid.isBlank()) return@collect
+                repository.invalidatePersonalizationSignals(activePersonalizationUid)
+                val nextSavedAlbums = if (saved) {
+                    state.personalizationSignals.savedAlbumIds + albumId
+                } else {
+                    state.personalizationSignals.savedAlbumIds - albumId
+                }
+                val updatedSignals = state.personalizationSignals.copy(savedAlbumIds = nextSavedAlbums)
+                state = state.copy(personalizationSignals = updatedSignals)
+                if (saved) {
+                    refreshPersonalizedCandidatesIfNeeded(state.songs, updatedSignals)
+                }
+            }
+        }
+        viewModelScope.launch {
+            playlistSyncCoordinator.recentPlayEvents.collect { songId ->
+                if (activePersonalizationUid.isBlank()) return@collect
+                repository.invalidatePersonalizationSignals(activePersonalizationUid)
+                val current = state.personalizationSignals
+                val nextRecent = (listOf(songId) + current.recentSongIds).distinct().take(50)
+                val nextCounts = current.recentPlayCounts + (songId to ((current.recentPlayCounts[songId] ?: 0) + 1))
+                persistedSkippedSongIds = persistedSkippedSongIds - songId
+                state = state.copy(
+                    personalizationSignals = current.copy(
+                        recentSongIds = nextRecent,
+                        recentPlayCounts = nextCounts,
+                        skippedSongIds = persistedSkippedSongIds
+                    )
+                )
+                persistTasteMemory()
+            }
+        }
+        viewModelScope.launch {
+            playlistSyncCoordinator.earlySkipEvents.collect { songId ->
+                persistedSkippedSongIds = (persistedSkippedSongIds + songId).take(40).toSet()
+                state = state.copy(
+                    personalizationSignals = state.personalizationSignals.copy(
+                        skippedSongIds = persistedSkippedSongIds
+                    )
+                )
+                persistTasteMemory()
+            }
+        }
+    }
+
+    private fun persistTasteMemory() {
+        val uid = activePersonalizationUid
+        if (uid.isBlank()) return
+        viewModelScope.launch {
+            repository.saveHomeTasteMemory(
+                uid = uid,
+                recentRecommendedIds = persistedRecentRecommendedIds,
+                skippedSongIds = persistedSkippedSongIds
+            )
+        }
     }
 
     private fun observeHomeBannersRealtime() {
@@ -166,6 +263,17 @@ internal class HomeViewModel @Inject constructor(
                 .distinctUntilChanged()
 
             combine(userSignalsFlow, weeklyDnaFlow) { (user, cloudSignals), dna ->
+                val uid = user?.uid.orEmpty()
+                if (uid != activePersonalizationUid) {
+                    activePersonalizationUid = uid
+                    lastDiscoveryFetchKey = ""
+                    lastArtistAlbumFetchKey = ""
+                    recommendationRefreshJob?.cancel()
+                    recommendationRefreshJob = null
+                    val memory = if (uid.isNotBlank()) repository.readHomeTasteMemory(uid) else null
+                    persistedRecentRecommendedIds = memory?.recentRecommendedIds.orEmpty()
+                    persistedSkippedSongIds = memory?.skippedSongIds.orEmpty()
+                }
                 val weeklyArtistPlays = dna.topArtists
                     .filter { it.artistId.isNotBlank() && it.playCount > 0 }
                     .associate { it.artistId to it.playCount }
@@ -185,7 +293,8 @@ internal class HomeViewModel @Inject constructor(
                     weeklyArtistPlayCounts = weeklyArtistPlays,
                     weeklyGenrePlayCounts = weeklyGenrePlays,
                     weeklySongPlayCounts = weeklySongPlays,
-                    signalReferenceSongs = cloudSignals.signalReferenceSongs
+                    signalReferenceSongs = cloudSignals.signalReferenceSongs,
+                    skippedSongIds = persistedSkippedSongIds
                 ) to dna
             }.collect { (signals, dna) ->
                 state = state.copy(
@@ -225,8 +334,12 @@ internal class HomeViewModel @Inject constructor(
         }
     }
 
-    private fun initializeRecommendations() {
-        if (!hasReceivedPersonalization || state.songs.isEmpty() || recommendationRefreshJob != null) return
+    private fun initializeRecommendations(forceImmediate: Boolean = false) {
+        if (!hasReceivedPersonalization || state.songs.isEmpty()) return
+        if (recommendationRefreshJob != null) {
+            if (forceImmediate) publishRecommendations()
+            return
+        }
         publishRecommendations()
         recommendationRefreshJob = viewModelScope.launch {
             while (isActive) {
@@ -236,17 +349,31 @@ internal class HomeViewModel @Inject constructor(
         }
     }
 
+    fun refreshRecommendationsManually() {
+        if (state.songs.isEmpty()) return
+        publishRecommendations()
+    }
+
     private fun publishRecommendations() {
+        val currentBatchIds = state.recommendedSongs.mapTo(mutableSetOf()) { it.id }
+        val exclusionIds = (currentBatchIds + persistedRecentRecommendedIds)
+        val daypart = DaypartSlot.fromHour(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
         val signals = state.personalizationSignals.copy(
-            recentlyRecommendedIds = state.recommendedSongs.mapTo(mutableSetOf()) { it.id }
+            recentlyRecommendedIds = exclusionIds,
+            skippedSongIds = persistedSkippedSongIds,
+            daypartSlot = daypart
         )
-        state = state.copy(
-            recommendedSongs = HomePersonalization.selectPersonalizedSongs(
-                songs = state.songs,
-                signals = signals,
-                limit = HOME_RECOMMENDATION_LIMIT
-            )
+        val selected = HomePersonalization.selectPersonalizedSongs(
+            songs = state.songs,
+            signals = signals,
+            limit = HOME_RECOMMENDATION_LIMIT
         )
+        state = state.copy(recommendedSongs = selected)
+        val selectedIds = selected.mapTo(mutableSetOf()) { it.id }
+        if (selectedIds.isNotEmpty() && activePersonalizationUid.isNotBlank()) {
+            persistedRecentRecommendedIds = selectedIds
+            persistTasteMemory()
+        }
     }
 
     fun reload(silent: Boolean = false, forceRefresh: Boolean = state.errorMessage != null) {
@@ -261,6 +388,7 @@ internal class HomeViewModel @Inject constructor(
                     albums = cached.albums,
                     artists = cached.artists,
                     playlists = cached.playlists.filterNot { playlistSyncCoordinator.isDeleted(it.id) },
+                    playlistReferenceSongs = cached.playlistSongs,
                     errorCodes = emptyList(),
                     errorMessage = null,
                     isOfflineEmpty = false,
@@ -301,13 +429,14 @@ internal class HomeViewModel @Inject constructor(
                         albums = fresh.albums,
                         artists = fresh.artists,
                         playlists = fresh.playlists.filterNot { playlistSyncCoordinator.isDeleted(it.id) },
+                        playlistReferenceSongs = fresh.playlistSongs,
                         banners = loadedBanners,
                         errorCodes = emptyList(),
                         errorMessage = null,
                         isOfflineEmpty = false,
                         isShowingCachedData = false
                     )
-                    initializeRecommendations()
+                    initializeRecommendations(forceImmediate = forceRefresh)
                     refreshPersonalizedCandidatesIfNeeded(fresh.songs, state.personalizationSignals)
                 }
                 .onFailure { error ->
@@ -339,27 +468,69 @@ internal class HomeViewModel @Inject constructor(
     ) {
         if (!networkMonitor.currentStatus().isOnline || !signals.hasSignals) return
         val hints = HomePersonalization.extractDiscoveryHints(catalogSongs, signals)
-        if (hints.topGenreIds.isEmpty() && hints.topArtistIds.isEmpty()) return
 
-        val fetchKey = "${hints.topGenreIds.joinToString(",")}|${hints.topArtistIds.joinToString(",")}"
-        if (fetchKey == lastDiscoveryFetchKey) return
-        lastDiscoveryFetchKey = fetchKey
+        val targetArtistIds = (signals.preferredArtistIds + hints.topArtistIds)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(12)
+        val savedAlbumIds = signals.savedAlbumIds
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(10)
+
+        val songFetchKey = "$activePersonalizationUid|${hints.topGenreIds.joinToString(",")}|${hints.topArtistIds.joinToString(",")}"
+        val artistAlbumFetchKey = "$activePersonalizationUid|${targetArtistIds.joinToString(",")}|${savedAlbumIds.joinToString(",")}"
+
+        val shouldFetchSongs = (hints.topGenreIds.isNotEmpty() || hints.topArtistIds.isNotEmpty()) && songFetchKey != lastDiscoveryFetchKey
+        val shouldFetchArtistsAndAlbums = (targetArtistIds.isNotEmpty() || savedAlbumIds.isNotEmpty()) && artistAlbumFetchKey != lastArtistAlbumFetchKey
+        if (!shouldFetchSongs && !shouldFetchArtistsAndAlbums) return
+
+        if (shouldFetchSongs) lastDiscoveryFetchKey = songFetchKey
+        if (shouldFetchArtistsAndAlbums) lastArtistAlbumFetchKey = artistAlbumFetchKey
 
         candidateFetchJob?.cancel()
         candidateFetchJob = viewModelScope.launch {
-            val candidates = repository.fetchPersonalizedCandidateSongs(
-                genreIds = hints.topGenreIds,
-                artistIds = hints.topArtistIds,
-                excludeSongIds = signals.recentSongIds.take(10).toSet()
-            )
-            if (candidates.isEmpty()) return@launch
-            val existingIds = state.songs.mapTo(mutableSetOf()) { it.id }
-            val newlyDiscovered = candidates.filter { it.id !in existingIds && it.isPubliclyApproved }
-            if (newlyDiscovered.isNotEmpty()) {
-                state = state.copy(
-                    songs = (state.songs + newlyDiscovered).distinctBy { it.id }
+            val songsDef = async {
+                if (!shouldFetchSongs) emptyList() else repository.fetchPersonalizedCandidateSongs(
+                    genreIds = hints.topGenreIds,
+                    artistIds = hints.topArtistIds,
+                    excludeSongIds = signals.recentSongIds.take(10).toSet()
                 )
-                initializeRecommendations()
+            }
+            val artistsDef = async {
+                if (!shouldFetchArtistsAndAlbums || targetArtistIds.isEmpty()) emptyList()
+                else {
+                    val existingArtistIds = state.artists.mapTo(mutableSetOf()) { it.id }
+                    val missingArtistIds = targetArtistIds.filterNot { it in existingArtistIds }
+                    if (missingArtistIds.isEmpty()) emptyList()
+                    else repository.fetchPersonalizedCandidateArtists(missingArtistIds)
+                }
+            }
+            val albumsDef = async {
+                if (!shouldFetchArtistsAndAlbums) emptyList()
+                else repository.fetchPersonalizedCandidateAlbums(
+                    artistIds = targetArtistIds,
+                    savedAlbumIds = savedAlbumIds
+                )
+            }
+
+            val candidates = songsDef.await()
+            val newlyDiscoveredArtists = artistsDef.await()
+                .filter { it.id.isNotBlank() && state.artists.none { existing -> existing.id == it.id } }
+            val newlyDiscoveredAlbums = albumsDef.await()
+                .filter { it.id.isNotBlank() && state.albums.none { existing -> existing.id == it.id } }
+
+            val existingIds = state.songs.mapTo(mutableSetOf()) { it.id }
+            val newlyDiscoveredSongs = candidates.filter { it.id !in existingIds && it.isPubliclyApproved }
+            if (newlyDiscoveredSongs.isNotEmpty() || newlyDiscoveredArtists.isNotEmpty() || newlyDiscoveredAlbums.isNotEmpty()) {
+                state = state.copy(
+                    songs = if (newlyDiscoveredSongs.isNotEmpty()) (state.songs + newlyDiscoveredSongs).distinctBy { it.id } else state.songs,
+                    artists = if (newlyDiscoveredArtists.isNotEmpty()) (state.artists + newlyDiscoveredArtists).distinctBy { it.id } else state.artists,
+                    albums = if (newlyDiscoveredAlbums.isNotEmpty()) (state.albums + newlyDiscoveredAlbums).distinctBy { it.id } else state.albums
+                )
+                if (newlyDiscoveredSongs.isNotEmpty()) {
+                    initializeRecommendations(forceImmediate = true)
+                }
             }
         }
     }

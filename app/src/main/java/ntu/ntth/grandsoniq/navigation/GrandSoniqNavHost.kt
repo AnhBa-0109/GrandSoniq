@@ -1082,6 +1082,16 @@ internal fun GrandSoniqNavHost(
                                         onPlaySong = { song ->
                                             playerViewModel.playSong(song = song)
                                         },
+                                        onPlayAllRecommended = { recommended ->
+                                            recommended.firstOrNull()?.let { first ->
+                                                playerViewModel.playQueue(
+                                                    songs = recommended,
+                                                    startSong = first,
+                                                    sourceTitle = resources.getString(R.string.home_section_for_you)
+                                                )
+                                            }
+                                        },
+                                        onRefreshRecommendations = home::refreshRecommendationsManually,
                                         onMoreClick = { song ->
                                             songMenuRequest = SongMenuRequest(song)
                                         },

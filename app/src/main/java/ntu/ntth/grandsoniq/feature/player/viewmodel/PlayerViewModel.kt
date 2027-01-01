@@ -68,6 +68,8 @@ import ntu.ntth.grandsoniq.feature.player.service.QueueAddResult
 import ntu.ntth.grandsoniq.feature.settings.data.SettingsRepository
 import javax.inject.Inject
 
+private const val EARLY_SKIP_THRESHOLD_MS = 20_000L
+
 @HiltViewModel
 class PlayerViewModel private constructor(
     private val playbackController: PlaybackController,
@@ -709,6 +711,11 @@ class PlayerViewModel private constructor(
     }
 
     fun skipNext() {
+        val current = uiState.value
+        val activeSong = current.currentSong
+        if (activeSong != null && current.currentPositionMs in 1L..EARLY_SKIP_THRESHOLD_MS) {
+            playlistSyncCoordinator?.notifySongSkippedEarly(activeSong.id)
+        }
         playbackController.skipNext()
     }
 

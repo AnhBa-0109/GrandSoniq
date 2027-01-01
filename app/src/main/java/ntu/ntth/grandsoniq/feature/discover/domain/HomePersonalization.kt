@@ -6,6 +6,34 @@ import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
 
 import kotlin.math.ln
+import kotlin.math.sqrt
+
+internal enum class DaypartSlot {
+    MORNING,
+    AFTERNOON,
+    EVENING;
+
+    companion object {
+        fun fromHour(hourOfDay: Int): DaypartSlot = when (hourOfDay) {
+            in 5..11 -> MORNING
+            in 12..17 -> AFTERNOON
+            else -> EVENING
+        }
+    }
+}
+
+internal enum class ArtistMatchReason {
+    FOLLOWED,
+    TOP_PLAYED,
+    SIMILAR_TASTE,
+    POPULAR
+}
+
+internal data class PersonalizedArtistItem(
+    val artist: Artist,
+    val reason: ArtistMatchReason,
+    val matchScore: Int
+)
 
 internal data class HomePersonalizationSignals(
     val preferredArtistIds: Set<String> = emptySet(),
@@ -17,7 +45,9 @@ internal data class HomePersonalizationSignals(
     val weeklyGenrePlayCounts: Map<String, Int> = emptyMap(),
     val weeklySongPlayCounts: Map<String, Int> = emptyMap(),
     val signalReferenceSongs: List<Song> = emptyList(),
-    val recentlyRecommendedIds: Set<String> = emptySet()
+    val recentlyRecommendedIds: Set<String> = emptySet(),
+    val skippedSongIds: Set<String> = emptySet(),
+    val daypartSlot: DaypartSlot? = null
 ) {
     val hasSignals: Boolean
         get() = preferredArtistIds.isNotEmpty() ||
@@ -79,6 +109,7 @@ internal object HomePersonalization {
                 val scoreResult = scorePlaylist(
                     playlist = playlist,
                     playlistSongs = resolvedSongs,
+                    effectiveSongCount = songCount,
                     tasteProfile = tasteProfile,
                     signals = signals,
                     artistNameById = artistNameById
@@ -92,12 +123,12 @@ internal object HomePersonalization {
                     matchReason = scoreResult.second
                 )
             }
+            .filter { it.songCount > 0 }
             .sortedWith(
                 compareByDescending<PersonalizedPlaylistItem> { it.matchScore }
-                    .thenByDescending { it.songCount > 0 }
                     .thenByDescending { it.displayCoverUrl.isNotBlank() }
+                    .thenByDescending { maxOf(it.playlist.updatedAt, it.playlist.createdAt) }
                     .thenByDescending { it.songCount }
-                    .thenByDescending { it.playlist.createdAt }
             )
             .take(limit)
     }
@@ -192,50 +223,136 @@ internal object HomePersonalization {
         songs: List<Song>,
         signals: HomePersonalizationSignals,
         limit: Int
-    ): List<Artist> {
-        if (artists.isEmpty()) return emptyList()
-        val taste = buildTasteProfile(songs + signals.signalReferenceSongs, signals)
-        val songCountByArtist = buildMap<String, Int> {
-            songs.forEach { song ->
-                song.resolvedArtistIds().forEach { artistId ->
-                    put(artistId, (get(artistId) ?: 0) + 1)
-                }
+    ): List<Artist> = selectPersonalizedArtistsWithReasons(artists, songs, signals, limit).map { it.artist }
+
+    fun selectPersonalizedArtistsWithReasons(
+        artists: List<Artist>,
+        songs: List<Song>,
+        signals: HomePersonalizationSignals,
+        limit: Int
+    ): List<PersonalizedArtistItem> {
+        if (artists.isEmpty() || limit <= 0) return emptyList()
+        val combinedSongs = (songs + signals.signalReferenceSongs)
+            .filter { it.id.isNotBlank() && it.isPubliclyApproved }
+            .distinctBy { it.id }
+        val taste = buildTasteProfile(combinedSongs, signals)
+        val songsByArtist = mutableMapOf<String, MutableList<Song>>()
+        combinedSongs.forEach { song ->
+            song.resolvedArtistIds().forEach { artistId ->
+                songsByArtist.getOrPut(artistId) { mutableListOf() }.add(song)
             }
         }
+        val anyArtistHasSongs = songsByArtist.isNotEmpty()
 
-        return artists
+        val scored = artists
             .distinctBy { it.id }
+            .filter { it.id.isNotBlank() }
+            .map { artist ->
+                val artistSongs = songsByArtist[artist.id].orEmpty()
+                val songCount = artistSongs.size
+                val isPreferred = artist.id in signals.preferredArtistIds
+                val weeklyPlays = signals.weeklyArtistPlayCounts[artist.id] ?: 0
+                val artistTasteScore = ((taste.artistScores[artist.id] ?: 0) + weeklyPlays.coerceAtMost(10) * 2)
+                    .coerceAtMost(44)
+
+                var genreSimilarity = 0
+                var collaboratedWithPreferred = false
+                artistSongs.forEach { song ->
+                    val gName = song.genre.trim().lowercase()
+                    val gId = song.genreID.trim().lowercase()
+                    val gAffinity = maxOf(
+                        if (gName.isNotBlank()) taste.genreScores[gName] ?: 0 else 0,
+                        if (gId.isNotBlank()) taste.genreIdScores[gId] ?: 0 else 0
+                    )
+                    genreSimilarity = maxOf(genreSimilarity, gAffinity.coerceAtMost(16))
+                    if (!isPreferred && song.resolvedArtistIds().any { it in signals.preferredArtistIds }) {
+                        collaboratedWithPreferred = true
+                    }
+                }
+                val similarityBonus = (genreSimilarity + if (collaboratedWithPreferred) 12 else 0).coerceAtMost(24)
+
+                val verifiedBonus = if (artist.isVerified) 10 else 0
+                val followerBonus = (ln((artist.followerCount.coerceAtLeast(0L) + 1).toDouble()) * 3.0)
+                    .toInt()
+                    .coerceAtMost(15)
+                val avatarBonus = if (artist.avatarUrl.isNotBlank()) 6 else 0
+                val catalogBonus = when {
+                    songCount > 0 -> 12
+                    anyArtistHasSongs -> -20
+                    else -> 0
+                }
+                val preferredBonus = if (isPreferred) 28 else 0
+                val totalScore = preferredBonus + artistTasteScore + similarityBonus +
+                    verifiedBonus + followerBonus + avatarBonus + catalogBonus
+
+                val reason = when {
+                    weeklyPlays >= 2 || (artistTasteScore >= 24 && !isPreferred) -> ArtistMatchReason.TOP_PLAYED
+                    isPreferred -> ArtistMatchReason.FOLLOWED
+                    similarityBonus > 0 -> ArtistMatchReason.SIMILAR_TASTE
+                    else -> ArtistMatchReason.POPULAR
+                }
+                PersonalizedArtistItem(artist = artist, reason = reason, matchScore = totalScore)
+            }
             .sortedWith(
-                compareByDescending<Artist> { it.id in signals.preferredArtistIds }
-                    .thenByDescending { taste.artistScores[it.id] ?: 0 }
-                    .thenByDescending { it.isVerified }
-                    .thenByDescending { it.followerCount }
-                    .thenByDescending { songCountByArtist[it.id] ?: 0 }
-                    .thenByDescending { it.avatarUrl.isNotBlank() }
+                compareByDescending<PersonalizedArtistItem> { it.matchScore }
+                    .thenByDescending { it.artist.isVerified }
+                    .thenByDescending { it.artist.followerCount }
+                    .thenByDescending { it.artist.avatarUrl.isNotBlank() }
             )
-            .take(limit)
+
+        if (!signals.hasSignals || limit < 4 || scored.size <= limit) {
+            return scored.take(limit)
+        }
+
+        // Kết hợp Exploitation (đang theo dõi / nghe nhiều) và Exploration (nghệ sĩ mới tương đồng gu).
+        val preferredGroup = scored.filter { it.artist.id in signals.preferredArtistIds }
+        val discoveryGroup = scored.filter { it.artist.id !in signals.preferredArtistIds }
+        if (discoveryGroup.isEmpty() || preferredGroup.size <= (limit - 2)) {
+            return scored.take(limit)
+        }
+        val reservedDiscovery = minOf(2, discoveryGroup.size, limit / 3 + 1)
+        val exploitationSlots = limit - reservedDiscovery
+        val picked = (preferredGroup.take(exploitationSlots) + discoveryGroup.take(reservedDiscovery))
+            .distinctBy { it.artist.id }
+            .sortedByDescending { it.matchScore }
+            .toMutableList()
+        for (item in scored) {
+            if (picked.size >= limit) break
+            if (picked.none { it.artist.id == item.artist.id }) picked += item
+        }
+        return picked.take(limit)
     }
 
     fun selectPersonalizedAlbums(
         albums: List<Album>,
         songs: List<Song>,
         signals: HomePersonalizationSignals,
-        limit: Int
+        limit: Int,
+        nowMs: Long = System.currentTimeMillis()
     ): List<Album> {
-        if (albums.isEmpty()) return emptyList()
-        val taste = buildTasteProfile(songs + signals.signalReferenceSongs, signals)
-        val songById = songs.associateBy { it.id }
+        if (albums.isEmpty() || limit <= 0) return emptyList()
+        val distinctAlbums = albums.distinctBy { it.id }
+        val nonEmptyAlbums = distinctAlbums.filter { it.songIds.isNotEmpty() || it.tracks.isNotEmpty() }
+        val pool = nonEmptyAlbums.ifEmpty { emptyList() }
+        if (pool.isEmpty()) return emptyList()
 
-        return albums
+        val combinedSongs = (songs + signals.signalReferenceSongs)
+            .filter { it.id.isNotBlank() }
             .distinctBy { it.id }
+        val taste = buildTasteProfile(combinedSongs, signals)
+        val songById = combinedSongs.associateBy { it.id }
+        val songsByAlbumId = combinedSongs
+            .filter { it.albumId.isNotBlank() }
+            .groupBy { it.albumId }
+
+        return pool
             .sortedWith(
                 compareByDescending<Album> { album ->
-                    scoreAlbum(album, songById, taste, signals)
+                    scoreAlbum(album, songById, songsByAlbumId, taste, signals, nowMs)
                 }
-                    .thenByDescending { it.songIds.isNotEmpty() }
+                    .thenByDescending { maxOf(it.releaseDate, it.createdAt) }
                     .thenByDescending { it.coverUrl.isNotBlank() }
                     .thenByDescending { it.songIds.size }
-                    .thenByDescending { it.releaseDate }
             )
             .take(limit)
     }
@@ -370,43 +487,48 @@ internal object HomePersonalization {
     private fun scorePlaylist(
         playlist: Playlist,
         playlistSongs: List<Song>,
+        effectiveSongCount: Int,
         tasteProfile: TasteProfile,
         signals: HomePersonalizationSignals,
         artistNameById: Map<String, String>
     ): Pair<Int, PlaylistMatchReason?> {
         if (!signals.hasSignals) return 0 to null
 
-        var score = 0
+        var rawSongScore = 0
+        var matchedSongs = 0
         var matchedFavSongs = 0
         var matchedRecentSongs = 0
         var matchedArtistId: String? = null
         var bestArtistScore = 0
         val matchedGenres = mutableSetOf<String>()
 
-        if (playlist.ownerId in signals.preferredArtistIds) {
-            score += 24
+        val ownerBonus = if (playlist.ownerId in signals.preferredArtistIds) {
             matchedArtistId = playlist.ownerId
             bestArtistScore = Int.MAX_VALUE
+            24
+        } else {
+            0
         }
 
         playlistSongs.forEach { song ->
+            var songMatch = 0
             if (song.id in signals.favoriteSongIds) {
-                score += 14
+                songMatch += 14
                 matchedFavSongs++
             }
             val recency = tasteProfile.recentRankBySongId[song.id]
             if (recency != null) {
-                score += 6 + recency
+                songMatch += 6 + recency
                 matchedRecentSongs++
             }
             val weeklySongPlays = signals.weeklySongPlayCounts[song.id] ?: 0
             if (weeklySongPlays > 0) {
-                score += weeklySongPlays.coerceAtMost(10) * 3
+                songMatch += weeklySongPlays.coerceAtMost(10) * 3
             }
             song.resolvedArtistIds().forEach { artistId ->
                 val aScore = tasteProfile.artistScores[artistId] ?: 0
                 if (aScore > 0) {
-                    score += if (artistId in signals.preferredArtistIds) 14 else aScore.coerceAtMost(12)
+                    songMatch += if (artistId in signals.preferredArtistIds) 14 else aScore.coerceAtMost(12)
                     if (aScore > bestArtistScore) {
                         bestArtistScore = aScore
                         matchedArtistId = artistId
@@ -414,21 +536,40 @@ internal object HomePersonalization {
                 }
             }
             val genreLower = song.genre.trim().lowercase()
-            if (genreLower.isNotBlank() && (tasteProfile.genreScores[genreLower] ?: 0) > 0) {
-                score += (tasteProfile.genreScores[genreLower] ?: 0).coerceAtMost(10)
-                matchedGenres += song.genre.trim()
+            val genreIdLower = song.genreID.trim().lowercase()
+            val genreMatch = maxOf(
+                if (genreLower.isNotBlank()) tasteProfile.genreScores[genreLower] ?: 0 else 0,
+                if (genreIdLower.isNotBlank()) tasteProfile.genreIdScores[genreIdLower] ?: 0 else 0
+            )
+            if (genreMatch > 0) {
+                songMatch += genreMatch.coerceAtMost(10)
+                if (song.genre.isNotBlank()) matchedGenres += song.genre.trim()
             }
             if (song.albumId.isNotBlank() && (tasteProfile.albumScores[song.albumId] ?: 0) > 0) {
-                score += 6
+                songMatch += 6
+            }
+            if (songMatch > 0) {
+                matchedSongs++
+                rawSongScore += songMatch
             }
         }
 
-        if (score == 0) {
-            val categoryLower = playlist.category.trim().lowercase()
-            if (categoryLower.isNotBlank() && (tasteProfile.genreScores[categoryLower] ?: 0) > 0) {
-                score += 8
-            }
+        val normalizedSongScore = if (rawSongScore > 0) {
+            (rawSongScore * 2.0 / sqrt(maxOf(1, effectiveSongCount).toDouble()))
+                .toInt()
+                .coerceAtLeast(1)
+                .coerceAtMost(64)
+        } else {
+            0
         }
+        val varietyBonus = minOf(12, matchedSongs * 3)
+        val categoryBonus = if (rawSongScore == 0) {
+            val categoryLower = playlist.category.trim().lowercase()
+            if (categoryLower.isNotBlank() && (tasteProfile.genreScores[categoryLower] ?: 0) > 0) 8 else 0
+        } else {
+            0
+        }
+        val score = ownerBonus + normalizedSongScore + varietyBonus + categoryBonus
 
         val reason: PlaylistMatchReason? = when {
             score <= 0 -> null
@@ -485,13 +626,14 @@ internal object HomePersonalization {
         val recentIndex = signals.recentSongIds.indexOf(song.id)
         val hasHeardBefore = userPlays > 0 || recentIndex >= 0
 
-        // Ưu tiên đề xuất bài hát mới (chưa nghe) có cùng thể loại, nghệ sĩ hoặc đặc điểm âm nhạc tương đồng.
+        // Ưu tiên đề xuất bài hát mới (chưa nghe) có cùng thể loại/nghệ sĩ, đồng thời giữ tỷ lệ quen thuộc dễ chạm.
         val discoveryAdjustment = when {
-            !hasHeardBefore && (genreAffinity > 0 || artistMatchScore > 0 || moodKey in taste.moodScores) -> +22
+            !hasHeardBefore && (genreAffinity > 0 || artistMatchScore > 0 || moodKey in taste.moodScores) -> +24
             !hasHeardBefore -> +6
             recentIndex in 0..2 -> -28
             userPlays >= 5 -> -26
             userPlays >= 3 -> -16
+            userPlays in 1..2 -> +4
             else -> -6
         }
 
@@ -502,10 +644,39 @@ internal object HomePersonalization {
             0
         }
 
+        val daypartBonus = scoreDaypartContext(song, signals.daypartSlot)
+        val earlySkipPenalty = if (song.id in signals.skippedSongIds) 36 else 0
+
         // Giảm trùng lặp bài vừa xuất hiện liên tục ở lần gợi ý trước
         val repeatExposurePenalty = if (song.id in signals.recentlyRecommendedIds) 24 else 0
 
-        return tasteAffinity + popularitySignal + discoveryAdjustment + favoriteAdjustment - repeatExposurePenalty
+        return tasteAffinity + popularitySignal + discoveryAdjustment + favoriteAdjustment +
+            daypartBonus - earlySkipPenalty - repeatExposurePenalty
+    }
+
+    private fun scoreDaypartContext(song: Song, slot: DaypartSlot?): Int {
+        if (slot == null) return 0
+        val tokens = (listOf(song.mood) + song.vibeTags + listOf(song.genre))
+            .map { it.trim().lowercase() }
+            .filter { it.isNotBlank() }
+        val bpm = song.bpm
+        return when (slot) {
+            DaypartSlot.MORNING -> when {
+                tokens.any { it.contains("chill") || it.contains("lofi") || it.contains("acoustic") || it.contains("focus") || it.contains("tập trung") || it.contains("nhẹ") } -> 6
+                bpm != null && bpm in 70..115 -> 4
+                else -> 0
+            }
+            DaypartSlot.AFTERNOON -> when {
+                tokens.any { it.contains("energetic") || it.contains("sôi") || it.contains("upbeat") || it.contains("workout") || it.contains("pop") || it.contains("dance") } -> 6
+                bpm != null && bpm in 108..150 -> 4
+                else -> 0
+            }
+            DaypartSlot.EVENING -> when {
+                tokens.any { it.contains("ballad") || it.contains("chill") || it.contains("lofi") || it.contains("buồn") || it.contains("sad") || it.contains("relax") || it.contains("ngủ") } -> 6
+                bpm != null && bpm in 55..100 -> 4
+                else -> 0
+            }
+        }
     }
 
     private fun Song.effectiveGenreBucket(): String =
@@ -589,22 +760,68 @@ internal object HomePersonalization {
     private fun scoreAlbum(
         album: Album,
         songById: Map<String, Song>,
+        songsByAlbumId: Map<String, List<Song>>,
         taste: TasteProfile,
-        signals: HomePersonalizationSignals
+        signals: HomePersonalizationSignals,
+        nowMs: Long
     ): Int {
-        if (!signals.hasSignals) return 0
-        var score = 0
-        if (album.id in signals.savedAlbumIds) score += 28
-        if (album.artistId in signals.preferredArtistIds) score += 24
-        score += (taste.artistScores[album.artistId] ?: 0).coerceAtMost(20)
-        album.songIds.forEach { songId ->
-            val song = songById[songId] ?: return@forEach
-            val genreKey = song.genre.trim().lowercase()
-            if (genreKey.isNotBlank()) {
-                score += ((taste.genreScores[genreKey] ?: 0) / 2).coerceAtMost(8)
+        val albumSongs = (album.songIds.mapNotNull { songById[it] } +
+            songsByAlbumId[album.id].orEmpty() +
+            album.tracks)
+            .filter { it.id.isNotBlank() }
+            .distinctBy { it.id }
+
+        val effectiveReleaseMs = maxOf(album.releaseDate, album.createdAt)
+        val recencyScore = if (effectiveReleaseMs in 1..nowMs) {
+            val ageDays = (nowMs - effectiveReleaseMs) / 86_400_000L
+            when {
+                ageDays <= 30L -> 28
+                ageDays <= 90L -> 18
+                ageDays <= 365L -> 8
+                else -> 0
             }
-            if (song.id in signals.favoriteSongIds) score += 6
+        } else {
+            0
         }
-        return score
+
+        val totalAlbumPlays = albumSongs.sumOf { it.playCount.coerceAtLeast(0L) }
+        val popularityScore = (ln((totalAlbumPlays + 1L).toDouble()) * 4.0)
+            .toInt()
+            .coerceAtMost(24) +
+            if (maxOf(album.songIds.size, albumSongs.size) >= 3) 4 else 0
+        val coverScore = if (album.coverUrl.isNotBlank()) 8 else 0
+
+        if (!signals.hasSignals) {
+            return recencyScore + popularityScore + coverScore
+        }
+
+        var tasteScore = 0
+        if (album.artistId in signals.preferredArtistIds) tasteScore += 28
+        tasteScore += (taste.artistScores[album.artistId] ?: 0).coerceAtMost(22)
+
+        var genreSum = 0
+        var matchedTracks = 0
+        albumSongs.forEach { song ->
+            val genreKey = song.genre.trim().lowercase()
+            val genreIdKey = song.genreID.trim().lowercase()
+            val gAffinity = maxOf(
+                if (genreKey.isNotBlank()) taste.genreScores[genreKey] ?: 0 else 0,
+                if (genreIdKey.isNotBlank()) taste.genreIdScores[genreIdKey] ?: 0 else 0
+            )
+            if (gAffinity > 0) {
+                genreSum += gAffinity.coerceAtMost(14)
+                matchedTracks++
+            }
+            if (song.id in signals.favoriteSongIds) tasteScore += 4
+        }
+        val normalizedGenreScore = if (matchedTracks > 0) {
+            (genreSum / matchedTracks).coerceAtMost(18)
+        } else {
+            0
+        }
+        tasteScore += normalizedGenreScore
+        if (album.id in signals.savedAlbumIds) tasteScore += 12
+
+        return recencyScore + popularityScore + coverScore + tasteScore
     }
 }

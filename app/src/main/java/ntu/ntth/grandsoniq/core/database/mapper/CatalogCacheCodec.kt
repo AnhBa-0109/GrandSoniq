@@ -94,6 +94,31 @@ internal object CatalogCacheCodec {
         if (id.isBlank() || name.isBlank()) null else Triple(id, name, coverUrl)
     }
 
+    fun encodeHomeTasteMemory(
+        recentRecommendedIds: Set<String>,
+        skippedSongIds: Set<String>
+    ): String = SimpleJson.stringify(
+        listOf(
+            mapOf(
+                "recentRecommendedIds" to recentRecommendedIds.filter { it.isNotBlank() }.distinct(),
+                "skippedSongIds" to skippedSongIds.filter { it.isNotBlank() }.distinct()
+            )
+        )
+    )
+
+    fun decodeHomeTasteMemory(json: String): Pair<Set<String>, Set<String>> {
+        val map = decodeObjects(json).firstOrNull() ?: return emptySet<String>() to emptySet()
+        val rec = (map["recentRecommendedIds"] as? List<*>)
+            ?.mapNotNull { (it as? String)?.trim()?.takeIf(String::isNotBlank) }
+            ?.toSet()
+            .orEmpty()
+        val skipped = (map["skippedSongIds"] as? List<*>)
+            ?.mapNotNull { (it as? String)?.trim()?.takeIf(String::isNotBlank) }
+            ?.toSet()
+            .orEmpty()
+        return rec to skipped
+    }
+
     @Suppress("UNCHECKED_CAST")
     private fun decodeObjects(json: String): List<Map<String, Any?>> {
         if (json.isBlank()) return emptyList()

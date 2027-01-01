@@ -16,11 +16,17 @@ internal data class HomeCatalogSnapshot(
     val songs: List<Song> = emptyList(),
     val albums: List<Album> = emptyList(),
     val artists: List<Artist> = emptyList(),
-    val playlists: List<Playlist> = emptyList()
+    val playlists: List<Playlist> = emptyList(),
+    val playlistSongs: List<Song> = emptyList()
 ) {
     val isEmpty: Boolean
         get() = songs.isEmpty() && albums.isEmpty() && artists.isEmpty() && playlists.isEmpty()
 }
+
+internal data class HomeTasteMemory(
+    val recentRecommendedIds: Set<String> = emptySet(),
+    val skippedSongIds: Set<String> = emptySet()
+)
 
 internal data class SearchCatalogSnapshot(
     val songs: List<Song> = emptyList(),
@@ -59,11 +65,13 @@ class CatalogCacheStore @Inject constructor(
         val albums = readList(KEY_HOME_ALBUMS, CatalogCacheCodec::decodeAlbums)
         val artists = readList(KEY_HOME_ARTISTS, CatalogCacheCodec::decodeArtists)
         val playlists = readList(KEY_HOME_PLAYLISTS, CatalogCacheCodec::decodePlaylists)
+        val playlistSongs = readSongs(KEY_HOME_PLAYLIST_SONGS)
         val snapshot = HomeCatalogSnapshot(
             songs = songs,
             albums = albums,
             artists = artists,
-            playlists = playlists
+            playlists = playlists,
+            playlistSongs = playlistSongs
         )
         snapshot.takeUnless { it.isEmpty }
     }
@@ -76,6 +84,32 @@ class CatalogCacheStore @Inject constructor(
         upsertPayload(KEY_HOME_ALBUMS, CatalogCacheCodec.encodeAlbums(snapshot.albums), now)
         upsertPayload(KEY_HOME_ARTISTS, CatalogCacheCodec.encodeArtists(snapshot.artists), now)
         upsertPayload(KEY_HOME_PLAYLISTS, CatalogCacheCodec.encodePlaylists(snapshot.playlists), now)
+        saveSongs(KEY_HOME_PLAYLIST_SONGS, snapshot.playlistSongs, now)
+    }
+
+    internal suspend fun readHomeTasteMemory(uid: String): HomeTasteMemory = withContext(Dispatchers.IO) {
+        val cleanUid = uid.trim()
+        if (cleanUid.isBlank()) return@withContext HomeTasteMemory()
+        val payload = cachedFeedDao.getByKey(homeTasteMemoryKey(cleanUid))?.payloadJson ?: return@withContext HomeTasteMemory()
+        val (rec, skipped) = runCatching { CatalogCacheCodec.decodeHomeTasteMemory(payload) }
+            .getOrDefault(emptySet<String>() to emptySet())
+        HomeTasteMemory(recentRecommendedIds = rec, skippedSongIds = skipped)
+    }
+
+    internal suspend fun saveHomeTasteMemory(
+        uid: String,
+        memory: HomeTasteMemory,
+        now: Long = System.currentTimeMillis()
+    ) = withContext(Dispatchers.IO) {
+        val cleanUid = uid.trim()
+        if (cleanUid.isBlank()) return@withContext
+        val boundedRec = memory.recentRecommendedIds.filter { it.isNotBlank() }.take(30).toSet()
+        val boundedSkipped = memory.skippedSongIds.filter { it.isNotBlank() }.take(40).toSet()
+        upsertPayload(
+            homeTasteMemoryKey(cleanUid),
+            CatalogCacheCodec.encodeHomeTasteMemory(boundedRec, boundedSkipped),
+            now
+        )
     }
 
     internal suspend fun readHomeSnapshotIfFresh(
@@ -195,6 +229,7 @@ class CatalogCacheStore @Inject constructor(
         const val KEY_HOME_ALBUMS = "home_albums_v2"
         const val KEY_HOME_ARTISTS = "home_artists_v2"
         const val KEY_HOME_PLAYLISTS = "home_playlists"
+        const val KEY_HOME_PLAYLIST_SONGS = "home_playlist_songs_v1"
         // Invalidate snapshots from the previous 12-hour schedule on first launch.
         const val KEY_DISCOVER_CHART = "discover_week_v3"
         const val KEY_DISCOVER_RELEASES = "discover_recent_posts_v4"
@@ -208,5 +243,6 @@ class CatalogCacheStore @Inject constructor(
         const val KEY_AI_CATALOG_SONGS = "ai_catalog_songs_v2"
 
         fun genreSongsKey(genreId: String): String = "discover_genre_songs_v2_${genreId.trim()}"
+        fun homeTasteMemoryKey(uid: String): String = "home_taste_memory_v1_${uid.trim()}"
     }
 }

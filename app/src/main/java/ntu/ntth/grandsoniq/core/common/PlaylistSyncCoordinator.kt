@@ -30,6 +30,21 @@ class PlaylistSyncCoordinator @Inject constructor() {
     private val _libraryRefreshEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 16)
     val libraryRefreshEvents: SharedFlow<Unit> = _libraryRefreshEvents.asSharedFlow()
 
+    private val _artistFollowEvents = MutableSharedFlow<Pair<String, Boolean>>(extraBufferCapacity = 16)
+    val artistFollowEvents: SharedFlow<Pair<String, Boolean>> = _artistFollowEvents.asSharedFlow()
+
+    private val _songFavoriteEvents = MutableSharedFlow<Pair<String, Boolean>>(extraBufferCapacity = 16)
+    val songFavoriteEvents: SharedFlow<Pair<String, Boolean>> = _songFavoriteEvents.asSharedFlow()
+
+    private val _albumSaveEvents = MutableSharedFlow<Pair<String, Boolean>>(extraBufferCapacity = 16)
+    val albumSaveEvents: SharedFlow<Pair<String, Boolean>> = _albumSaveEvents.asSharedFlow()
+
+    private val _recentPlayEvents = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    val recentPlayEvents: SharedFlow<String> = _recentPlayEvents.asSharedFlow()
+
+    private val _earlySkipEvents = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    val earlySkipEvents: SharedFlow<String> = _earlySkipEvents.asSharedFlow()
+
     private val _mutationVersion = MutableStateFlow(0L)
     val mutationVersion: StateFlow<Long> = _mutationVersion.asStateFlow()
 
@@ -45,6 +60,35 @@ class PlaylistSyncCoordinator @Inject constructor() {
     fun notifyLibraryRefreshNeeded() {
         _mutationVersion.update { it + 1L }
         _libraryRefreshEvents.tryEmit(Unit)
+    }
+
+    fun notifyArtistFollowChanged(artistId: String, isFollowing: Boolean) {
+        val cleanId = artistId.trim()
+        if (cleanId.isNotBlank()) _artistFollowEvents.tryEmit(cleanId to isFollowing)
+    }
+
+    fun notifySongFavoriteChanged(songId: String, isFavorite: Boolean) {
+        val cleanId = songId.trim()
+        if (cleanId.isNotBlank()) _songFavoriteEvents.tryEmit(cleanId to isFavorite)
+    }
+
+    fun notifyAlbumSaveChanged(albumId: String, isSaved: Boolean) {
+        val cleanId = albumId.trim()
+        if (cleanId.isNotBlank()) _albumSaveEvents.tryEmit(cleanId to isSaved)
+    }
+
+    fun notifySongPlayed(songId: String) {
+        val cleanId = songId.trim()
+        if (cleanId.isNotBlank() && !cleanId.startsWith("local_")) {
+            _recentPlayEvents.tryEmit(cleanId)
+        }
+    }
+
+    fun notifySongSkippedEarly(songId: String) {
+        val cleanId = songId.trim()
+        if (cleanId.isNotBlank() && !cleanId.startsWith("local_")) {
+            _earlySkipEvents.tryEmit(cleanId)
+        }
     }
 
     fun notifyPlaylistDeleted(playlistId: String) {

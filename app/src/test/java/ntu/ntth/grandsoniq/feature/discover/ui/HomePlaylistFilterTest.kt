@@ -40,9 +40,17 @@ class HomePlaylistFilterTest {
             isPublic = true,
             songIds = listOf("s1", "s2")
         )
+        val curatedEmpty = Playlist(
+            id = "pl_editorial_empty",
+            name = "Editorial Rỗng",
+            ownerName = "GrandSoniq",
+            category = "editorial",
+            isPublic = true,
+            songIds = emptyList()
+        )
 
         val result = selectFeaturedPlaylists(
-            listOf(personalPublic, personalPrivate, curatedPrivate, curatedPublic)
+            listOf(personalPublic, personalPrivate, curatedPrivate, curatedPublic, curatedEmpty)
         )
 
         assertEquals(listOf("pl_editorial_pub"), result.map { it.id })
