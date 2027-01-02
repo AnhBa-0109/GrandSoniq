@@ -41,9 +41,8 @@ internal class MusicDnaRepository(
         if (actualPlayedMs < 30_000L) return@runCatching false
 
         val userRef = db.collection("users").document(myUid)
-        val userSnap = if (knownPrivateListening == null) userRef.get().await() else null
-        val isPrivate = knownPrivateListening
-            ?: (userSnap?.getBoolean("is_private_listening") ?: false)
+        val isPrivate = knownPrivateListening ?: db.collection("user_settings").document(myUid)
+            .get(com.google.firebase.firestore.Source.SERVER).await().getBoolean("is_private_listening") ?: true
         if (isPrivate) {
             return@runCatching false
         }

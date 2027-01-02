@@ -67,6 +67,9 @@ Quan hệ 1-1 tùy chọn với USERS; tách khỏi USERS để giữ hồ sơ g
 | 7 | `notif_premium_updates` | `BOOLEAN` |  | NOT NULL | DEFAULT TRUE | Nhận thông báo gia hạn/hết hạn Premium |
 | 8 | `notif_system_announcements` | `BOOLEAN` |  | NOT NULL | DEFAULT TRUE | Nhận thông báo bảo trì/hệ thống chung |
 | 9 | `updated_at` | `TIMESTAMP` |  | NOT NULL | Server time | Thời điểm cập nhật cài đặt gần nhất |
+| 10 | `is_private_listening` | `BOOLEAN` |  | NOT NULL | DEFAULT FALSE | Nghe riêng tư, không chia sẻ bài đang phát |
+
+Trạng thái bài đang phát của bạn bè lưu trong Firebase Realtime Database. Xem [trạng thái đang nghe](listening-presence.md) để cấu hình và triển khai.
 
 ### 04 USER_DEVICES
 

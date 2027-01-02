@@ -444,36 +444,10 @@ class PlayerRepositoryImpl private constructor(
         songTitle: String?,
         artistName: String?
     ) {
-        val uid = activeUid ?: return
-        withContext(Dispatchers.IO) {
-            val resolvedArtist = artistName?.trim().orEmpty().ifBlank {
-                appLocaleManager.getString(R.string.common_artist)
-            }
-            val statusUpdates = ntu.ntth.grandsoniq.core.network.FirestoreSchemaGuard.assertSnakeCasePayload(
-                if (!songId.isNullOrBlank() && !isPrivateListening) {
-                    mapOf(
-                        "is_private_listening" to false,
-                        "current_song_id" to songId,
-                        "current_song_title" to songTitle.orEmpty(),
-                        "current_song_artist" to resolvedArtist
-                    )
-                } else {
-                    mapOf(
-                        "is_private_listening" to isPrivateListening,
-                        "current_song_id" to null,
-                        "current_song_title" to null,
-                        "current_song_artist" to null
-                    )
-                },
-                "users/$uid"
-            )
-            runCatching {
-                firestore.collection(FirestoreCollections.USERS)
-                    .document(uid)
-                    .set(statusUpdates, SetOptions.merge())
-                    .await()
-            }
-        }
+        ntu.ntth.grandsoniq.feature.social.data.ListeningPresence.publish(
+            uid = activeUid,
+            songId = songId.takeUnless { isPrivateListening }
+        )
     }
 
     override suspend fun loadEditablePlaylists(): Result<List<Playlist>> =

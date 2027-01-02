@@ -499,8 +499,14 @@ internal class SocialViewModel private constructor(
 
     fun togglePrivateListening(enabled: Boolean) {
         viewModelScope.launch {
-            onUpdatePrivateListening(enabled)
-            repository.setPrivateListening(enabled)
+            try {
+                onUpdatePrivateListening(enabled)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                android.util.Log.w("SocialViewModel", "Private listening sync failed", error)
+                _messages.tryEmit("Chưa đồng bộ được chế độ nghe riêng tư. Vui lòng thử lại.")
+            }
         }
     }
 

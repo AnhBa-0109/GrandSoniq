@@ -9,6 +9,8 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.CancellationException
+import ntu.ntth.grandsoniq.feature.social.data.ListeningPresence
 import ntu.ntth.grandsoniq.core.model.ProfilePrivacy
 import ntu.ntth.grandsoniq.core.model.ProfilePrivacySection
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
@@ -227,10 +229,35 @@ class SettingsRepositoryImpl @Inject constructor(
             syncedUid = cleanUid
             val docRef = firestore.collection(Collections.USER_SETTINGS).document(cleanUid)
             var initialSyncDone = false
+            var migratedPrivateListening = false
+            var lastPrivateListening: Boolean? = null
 
             remoteSettingsListener = docRef.addSnapshotListener { snap, _ ->
                 if (snap == null || snap.metadata.hasPendingWrites()) {
                     return@addSnapshotListener
+                }
+                if (!snap.metadata.isFromCache) {
+                    val remotePrivate = snap.getBoolean(UserSettingsFields.IS_PRIVATE_LISTENING)
+                    if (remotePrivate == null && !migratedPrivateListening) {
+                        migratedPrivateListening = true
+                        repoScope.launch {
+                            try {
+                                migratePrivateListening(cleanUid)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (error: Exception) {
+                                android.util.Log.w("SettingsRepository", "Private listening migration failed", error)
+                            }
+                        }
+                    } else if (remotePrivate != null && lastPrivateListening != remotePrivate) {
+                        lastPrivateListening = remotePrivate
+                        repoScope.launch {
+                            if (syncedUid == cleanUid) {
+                                userPreferences.updatePlaybackSettings(privateListening = remotePrivate)
+                                syncPresencePrivacy(cleanUid, remotePrivate, snap.getTimestamp(UserSettingsFields.UPDATED_AT))
+                            }
+                        }
+                    }
                 }
                 if (!initialSyncDone) {
                     if (!snap.exists() && snap.metadata.isFromCache && networkMonitor.currentStatus().isOnline) {
@@ -367,7 +394,50 @@ class SettingsRepositoryImpl @Inject constructor(
     }
 
     override suspend fun setPrivateListening(enabled: Boolean) {
+        val uid = firebaseAuth.currentUser?.uid
         userPreferences.updatePlaybackSettings(privateListening = enabled)
+        if (uid == null) return
+        if (enabled) ListeningPresence.publish(uid, null)
+        firestore.collection(Collections.USER_SETTINGS).document(uid).set(
+            mapOf(
+                UserSettingsFields.USER_ID to uid,
+                UserSettingsFields.IS_PRIVATE_LISTENING to enabled,
+                UserSettingsFields.UPDATED_AT to FieldValue.serverTimestamp()
+            ),
+            SetOptions.merge()
+        ).await()
+    }
+
+    private suspend fun migratePrivateListening(uid: String) {
+        val settings = firestore.collection(Collections.USER_SETTINGS).document(uid)
+        val user = firestore.collection(Collections.USERS).document(uid)
+        firestore.runTransaction { transaction ->
+            if (!transaction.get(settings).contains(UserSettingsFields.IS_PRIVATE_LISTENING)) {
+                val profile = transaction.get(user)
+                val previous = profile.getBoolean("is_private_listening")
+                    ?: profile.getBoolean("isPrivateListening")
+                    ?: false
+                transaction.set(
+                    settings,
+                    mapOf(
+                        UserSettingsFields.USER_ID to uid,
+                        UserSettingsFields.IS_PRIVATE_LISTENING to previous,
+                        UserSettingsFields.UPDATED_AT to FieldValue.serverTimestamp()
+                    ),
+                    SetOptions.merge()
+                )
+            }
+        }.await()
+    }
+
+    private suspend fun syncPresencePrivacy(uid: String, enabled: Boolean, changedAt: com.google.firebase.Timestamp?) {
+        try {
+            ListeningPresence.syncPrivacy(uid, enabled, changedAt?.toDate()?.time ?: 0L)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            android.util.Log.w("SettingsRepository", "Listening presence privacy sync failed", error)
+        }
     }
 
     override suspend fun setHideFriendsWidgetOnLockScreen(enabled: Boolean) {

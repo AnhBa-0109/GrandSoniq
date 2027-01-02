@@ -19,6 +19,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
@@ -27,6 +33,8 @@ import kotlinx.coroutines.tasks.await
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Playlist
+import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.network.CatalogHydrator
 import ntu.ntth.grandsoniq.core.model.PlaylistAccess
 import ntu.ntth.grandsoniq.core.model.PlaylistPermissionChecker
 import ntu.ntth.grandsoniq.core.model.PlaylistRole
@@ -137,6 +145,7 @@ internal class SocialRepository private constructor(
     private val db: FirebaseFirestore,
     private val userNotificationRepository: UserNotificationRepository?,
     private val appLocaleManager: AppLocaleManager?,
+    private val catalogHydrator: CatalogHydrator?,
     @Suppress("UNUSED_PARAMETER") internalMarker: Unit
 ) {
     @Inject
@@ -144,12 +153,14 @@ internal class SocialRepository private constructor(
         auth: FirebaseAuth,
         db: FirebaseFirestore,
         userNotificationRepository: UserNotificationRepository,
-        appLocaleManager: AppLocaleManager
+        appLocaleManager: AppLocaleManager,
+        catalogHydrator: CatalogHydrator
     ) : this(
         auth = auth,
         db = db,
         userNotificationRepository = userNotificationRepository,
         appLocaleManager = appLocaleManager,
+        catalogHydrator = catalogHydrator,
         internalMarker = Unit
     )
 
@@ -158,6 +169,7 @@ internal class SocialRepository private constructor(
         db = FirebaseFirestore.getInstance(),
         userNotificationRepository = null,
         appLocaleManager = null,
+        catalogHydrator = null,
         internalMarker = Unit
     )
 
@@ -166,6 +178,7 @@ internal class SocialRepository private constructor(
     private val followingCounts = ConcurrentHashMap<String, Pair<Long, Int>>()
     private val followRevision = MutableStateFlow(0L)
     private val peopleMutex = Mutex()
+    private val followPresenceMutex = Mutex()
     private val peopleRefreshTrigger = MutableStateFlow(0L)
 
     @Volatile
@@ -196,9 +209,20 @@ internal class SocialRepository private constructor(
             }
 
             followingReg = db.collection(USER_FOLLOWING_USERS).whereEqualTo(FOLLOWER_UID, uid)
-                .addSnapshotListener { snapshot, _ ->
+                .addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snapshot, _ ->
                     followingSet = snapshot?.documents?.mapNotNull { it.getString(TARGET_UID) }?.toSet().orEmpty()
                     trySend(FriendConnections(following = followingSet, followers = followerSet))
+                    if (snapshot != null && !snapshot.metadata.isFromCache && !snapshot.metadata.hasPendingWrites()) {
+                        val confirmed = followingSet
+                        val revision = followRevision.value
+                        repoScope.launch {
+                            followPresenceMutex.withLock {
+                                if (currentUid == uid && followRevision.value == revision) {
+                                    mirrorFollowing(uid) { ListeningPresence.replaceFollowing(uid, confirmed) }
+                                }
+                            }
+                        }
+                    }
                 }
 
             followersReg = db.collection(USER_FOLLOWING_USERS).whereEqualTo(TARGET_UID, uid)
@@ -280,7 +304,7 @@ internal class SocialRepository private constructor(
         peopleRefreshTrigger.update { it + 1 }
     }
 
-    val people: Flow<List<FriendProfile>> = combine(
+    private val profiles: Flow<List<FriendProfile>> = combine(
         authIdentityFlow,
         peopleRefreshTrigger,
         followRevision
@@ -300,6 +324,44 @@ internal class SocialRepository private constructor(
     }
         .distinctUntilChanged()
         .shareIn(repoScope, SharingStarted.WhileSubscribed(5_000L), replay = 1)
+
+    val people: Flow<List<FriendProfile>> = combine(
+        profiles,
+        combine(authIdentityFlow, connections) { (uid, _), relation -> uid to relation.friends }
+            .distinctUntilChanged()
+            .flatMapLatest { (uid, friends) ->
+                if (uid == null) flowOf(emptyMap()) else ListeningPresence.observeSongs(uid, friends)
+            }
+            .mapLatest(::resolveListeningSongs)
+    ) { profiles, songs ->
+        profiles.map { it.withListeningSong(songs[it.id]) }
+    }.distinctUntilChanged().shareIn(repoScope, SharingStarted.WhileSubscribed(5_000L), replay = 1)
+
+    private suspend fun resolveListeningSongs(idsByUser: Map<String, String>): Map<String, Song> {
+        val songs = catalogHydrator?.fetchApprovedSongsByIds(idsByUser.values.distinct())
+            ?.associateBy { it.id }.orEmpty()
+        return idsByUser.mapNotNull { (uid, songId) -> songs[songId]?.let { uid to it } }.toMap()
+    }
+
+    private fun FriendProfile.withListeningSong(song: Song?): FriendProfile =
+        copy(currentSongId = song?.id, currentSongTitle = song?.title,
+            currentSongArtist = song?.artistName, currentSongCover = song?.coverUrl)
+
+    private suspend fun loadListeningSongIds(ids: Set<String>): Map<String, String> = coroutineScope {
+        ids.map { uid ->
+            async {
+                withTimeoutOrNull(3_000L) {
+                    try {
+                        ListeningPresence.loadSong(uid)?.let { uid to it }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+            }
+        }.mapNotNull { it.await() }.toMap()
+    }
 
     suspend fun loadPerson(uid: String): FriendProfile? {
         val snap = db.collection("users").document(uid).get().await()
@@ -337,7 +399,7 @@ internal class SocialRepository private constructor(
                     person.copy(
                         followerCount = resolvedFollowerCount,
                         followingCount = resolvedFollowingCount
-                    )
+                    ).withListeningSong(resolveListeningSongs(loadListeningSongIds(setOf(uid)))[uid])
                 }
             }
     }
@@ -353,10 +415,10 @@ internal class SocialRepository private constructor(
         val myUid = auth.currentUser?.uid ?: return emptyList()
         val myEmail = auth.currentUser?.email
         val followingIds = db.collection(USER_FOLLOWING_USERS)
-            .whereEqualTo(FOLLOWER_UID, myUid).limit(50).get().await()
+            .whereEqualTo(FOLLOWER_UID, myUid).limit(50).get(com.google.firebase.firestore.Source.SERVER).await()
             .documents.mapNotNull { it.getString(TARGET_UID) }.toSet()
         val followerIds = db.collection(USER_FOLLOWING_USERS)
-            .whereEqualTo(TARGET_UID, myUid).limit(50).get().await()
+            .whereEqualTo(TARGET_UID, myUid).limit(50).get(com.google.firebase.firestore.Source.SERVER).await()
             .documents.mapNotNull { it.getString(FOLLOWER_UID) }.toSet()
         val mutualIds = followingIds.intersect(followerIds)
 
@@ -380,6 +442,7 @@ internal class SocialRepository private constructor(
             }.getOrDefault(emptyList())
         }
 
+        val listeningSongs = resolveListeningSongs(loadListeningSongIds(mutualIds))
         return peopleDocs
             .filter { doc ->
                 val docUid = doc.getString("uid") ?: doc.id
@@ -390,6 +453,7 @@ internal class SocialRepository private constructor(
             }
             .mapNotNull(::mapPerson)
             .filterNot { it.isRestrictedFromFollow }
+            .map { it.withListeningSong(listeningSongs[it.id]) }
             .sortedWith(
                 compareByDescending<FriendProfile> { it.isNowPlaying }
                     .thenByDescending { it.id in mutualIds }
@@ -431,11 +495,6 @@ internal class SocialRepository private constructor(
             username = doc.getString("username") ?: doc.id,
             followerCount = docFollowerCount,
             totalViews = doc.getLong("total_views") ?: doc.getLong("totalViews") ?: 0L,
-            isPrivateListening = doc.getBoolean("is_private_listening") ?: doc.getBoolean("isPrivateListening") ?: false,
-            currentSongId = doc.getString("current_song_id") ?: doc.getString("currentSongId"),
-            currentSongTitle = doc.getString("current_song_title") ?: doc.getString("currentSongTitle"),
-            currentSongArtist = doc.getString("current_song_artist") ?: doc.getString("currentSongArtist"),
-            currentSongCover = doc.getString("current_song_cover") ?: doc.getString("currentSongCover"),
             topArtists = (doc.get("top_artists") as? List<*>)?.filterIsInstance<String>().orEmpty(),
             recentReactionEmoji = doc.getString("recent_reaction_emoji") ?: doc.getString("recentReactionEmoji"),
             listenedTrackCount = (doc.getLong("listened_track_count") ?: doc.getLong("listenedTrackCount") ?: 0L).toInt(),
@@ -472,26 +531,32 @@ internal class SocialRepository private constructor(
             }
         }
         val relation = db.collection(USER_FOLLOWING_USERS).document("$myUid~$targetUid")
-        var didFollow = false
-        db.runTransaction { transaction ->
-            val exists = transaction.get(relation).exists()
-            if (following && !exists) {
-                didFollow = true
-                transaction.set(
-                    relation,
-                    mapOf(
-                        FOLLOWER_UID to myUid,
-                        TARGET_UID to targetUid,
-                        CREATED_AT to FieldValue.serverTimestamp()
+        val didFollow = followPresenceMutex.withLock {
+            if (!following) withTimeout(4_000L) { ListeningPresence.revokeFollow(myUid, targetUid) }
+            val created = db.runTransaction { transaction ->
+                val exists = transaction.get(relation).exists()
+                if (following && !exists) {
+                    transaction.set(
+                        relation,
+                        mapOf(
+                            FOLLOWER_UID to myUid,
+                            TARGET_UID to targetUid,
+                            CREATED_AT to FieldValue.serverTimestamp()
+                        )
                     )
-                )
-            } else if (!following && exists) {
-                transaction.delete(relation)
+                } else if (!following && exists) {
+                    transaction.delete(relation)
+                }
+                following && !exists
+            }.await()
+            followerCounts.remove(targetUid)
+            followingCounts.remove(myUid)
+            followRevision.update { it + 1 }
+            mirrorFollowing(myUid) {
+                if (following) ListeningPresence.grantFollow(myUid, targetUid)
             }
-        }.await()
-        followerCounts.remove(targetUid)
-        followingCounts.remove(myUid)
-        followRevision.update { it + 1 }
+            created
+        }
         if (following && didFollow) {
             runCatching {
                 val actorName = resolveCurrentUserDisplayName(myUid)
@@ -574,20 +639,15 @@ internal class SocialRepository private constructor(
         awaitClose { registration.remove() }
     }
 
-    suspend fun setPrivateListening(enabled: Boolean): Result<Unit> = runCatching {
-        val myUid = currentUid ?: return@runCatching
-        val updates = mutableMapOf<String, Any?>(
-            "is_private_listening" to enabled
-        )
-        if (enabled) {
-            updates["current_song_id"] = null
-            updates["current_song_title"] = null
-            updates["current_song_artist"] = null
+    private suspend fun mirrorFollowing(uid: String, write: suspend () -> Unit) {
+        if (currentUid != uid) return
+        try {
+            withTimeoutOrNull(4_000L) { write() }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            android.util.Log.w("SocialRepository", "Presence follow sync failed", error)
         }
-        ntu.ntth.grandsoniq.core.network.FirestoreSchemaGuard.assertSnakeCasePayload(updates, "users/$myUid")
-        db.collection("users").document(myUid)
-            .set(updates, com.google.firebase.firestore.SetOptions.merge())
-            .await()
     }
 
     internal companion object {

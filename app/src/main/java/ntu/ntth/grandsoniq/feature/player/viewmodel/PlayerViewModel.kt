@@ -517,18 +517,17 @@ class PlayerViewModel private constructor(
             }
                 .distinctUntilChanged()
                 .debounce(400L)
-                .filterNotNull()
                 .collect { presence ->
-                    // Tránh ghi bản ghi rỗng thừa mỗi lần vừa mở app nếu chưa hề phát bài nào trong phiên.
-                    if (presence.songId == null && !hasPublishedPlayingPresence) {
+                    // Clear the previous session on pause or sign-out, even if there is no active UID.
+                    if (presence?.songId == null && !hasPublishedPlayingPresence) {
                         return@collect
                     }
-                    hasPublishedPlayingPresence = presence.songId != null
+                    hasPublishedPlayingPresence = presence?.songId != null
                     playerRepository.syncListeningPresence(
-                        isPrivateListening = presence.isPrivate,
-                        songId = presence.songId,
-                        songTitle = presence.songTitle,
-                        artistName = presence.artistName
+                        isPrivateListening = presence?.isPrivate ?: true,
+                        songId = presence?.songId,
+                        songTitle = presence?.songTitle,
+                        artistName = presence?.artistName
                     )
                 }
         }

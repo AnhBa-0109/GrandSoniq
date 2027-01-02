@@ -1,0 +1,51 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "presence_follows": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        "$peer": {
+          ".read": "auth != null && auth.uid === $peer",
+          ".validate": "$uid !== $peer && newData.val() === true"
+        }
+      }
+    },
+    "presence_privacy": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid && newData.exists()",
+        ".validate": "newData.hasChildren(['private', 'updated_at']) && (!data.exists() || newData.child('updated_at').val() > data.child('updated_at').val() || (newData.child('updated_at').val() === data.child('updated_at').val() && newData.child('private').val() === data.child('private').val())) && (newData.child('private').val() === false || !newData.parent().parent().child('listening_presence').child($uid).exists())",
+        "private": {
+          ".validate": "newData.isBoolean()"
+        },
+        "updated_at": {
+          ".validate": "newData.isNumber() && newData.val() >= 0"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "listening_presence": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || (root.child('presence_follows').child($uid).child(auth.uid).val() === true && root.child('presence_follows').child(auth.uid).child($uid).val() === true))",
+        ".write": "auth != null && auth.uid === $uid && !newData.exists()",
+        "$session": {
+          ".write": "auth != null && auth.uid === $uid && (!newData.exists() || root.child('presence_privacy').child($uid).child('private').val() === false)",
+          ".validate": "newData.hasChildren(['song_id', 'updated_at'])",
+          "song_id": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 128"
+          },
+          "updated_at": {
+            ".validate": "newData.isNumber() && newData.val() <= now"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    }
+  }
+}

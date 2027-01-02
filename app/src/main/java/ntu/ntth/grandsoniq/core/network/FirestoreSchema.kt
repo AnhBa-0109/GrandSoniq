@@ -86,6 +86,7 @@ object FirestoreSchema {
         const val AUDIO_QUALITY = "audio_quality"
         const val WIFI_ONLY_DOWNLOAD = "wifi_only_download"
         const val DATA_SAVER = "data_saver"
+        const val IS_PRIVATE_LISTENING = "is_private_listening"
         const val NOTIF_ACCOUNT_SECURITY = "notif_account_security"
         const val NOTIF_NEW_RELEASES = "notif_new_releases"
         const val NOTIF_PREMIUM_UPDATES = "notif_premium_updates"
